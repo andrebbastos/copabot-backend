@@ -1,0 +1,31 @@
+# Blueprint do Render: cria a API do CopaBot (Flask + Gunicorn) como Web Service.
+# No Render: New > Blueprint > escolha este repositório. Ele pedirá as chaves e o banco.
+services:
+  - type: web
+    name: copabot-api          # vira https://copabot-api.onrender.com (a API_URL do frontend)
+    runtime: python
+    plan: free
+    region: oregon                   # mesma região do banco, para usar a URL interna dele
+    # Instala o uv e as dependências exatamente como no uv.lock
+    buildCommand: pip install uv && python -m uv sync --frozen --no-dev --python "$(which python)"
+    startCommand: .venv/bin/gunicorn -c gunicorn.conf.py app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: AI_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false                  # o Render pede o valor na criação (não fica no GitHub)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: SECRET_KEY
+        generateValue: true          # o Render gera a chave secreta que assina os logins
+      - key: CORS_ORIGINS            # únicos sites que podem usar a API (o Static Site e o GitHub Pages)
+        value: https://copabot.onrender.com,https://andrebbastos.github.io
+      - key: DATABASE_URL            # "Internal Database URL" de um PostgreSQL do Render (guarda usuários e chats)
+        sync: false
+      - key: UV_PYTHON_DOWNLOADS
+        value: never

@@ -1,0 +1,18 @@
+# Projeto do backend do CopaBot (gerenciado pelo uv)
+[project]
+name = "copabot-backend"
+version = "1.0.0"
+description = "CopaBot: API do chatbot especialista em Copa do Mundo (Flask + Groq/Gemini)"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1",            # framework web da API
+    "flask-cors>=5.0",       # libera só o site autorizado (Static Site / GitHub Pages) a chamar a API
+    "flask-sqlalchemy>=3.1", # banco de dados (SQLite local ou PostgreSQL no Render)
+    "gunicorn>=23.0",        # servidor de produção usado no Render
+    "openai>=1.60",          # SDK da OpenAI, usado para falar com Groq e Gemini
+    "psycopg[binary]>=3.2",  # driver do PostgreSQL (só é usado se DATABASE_URL apontar para um)
+    "python-dotenv>=1.0",    # lê o arquivo .env
+]
+
+[tool.uv]
+package = false              # é uma aplicação, não uma biblioteca para publicar

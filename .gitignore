@@ -1,0 +1,15 @@
+# Segredos: nunca publique
+.env
+
+# Ambiente virtual e caches do Python
+.venv/
+__pycache__/
+*.pyc
+
+# Banco de dados local
+instance/
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.vscode/
