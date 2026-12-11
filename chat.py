@@ -1,6 +1,8 @@
 """
 Rotas dos chats: listar, renomear, excluir, ler mensagens e conversar com o CopaBot.
 """
+import threading
+import time
 from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -43,6 +45,59 @@ def _historico(chat_id: int) -> list[dict]:
     while contexto and contexto[0]["role"] != "user":   # o contexto sempre começa por uma pergunta
         contexto.pop(0)
     return contexto
+
+
+# Pedidos extras à IA para refazer um quiz quebrado, por usuário (últimos 60 s). Eles não viram
+# mensagem no banco, então ficam guardados aqui para também contarem no limite por minuto.
+# (Contagem por processo do gunicorn; o padrão de 2 processos ainda limita bem o abuso.)
+_refeitos: dict[int, list[float]] = {}
+_trava_refeitos = threading.Lock()
+
+
+def _quizzes_refeitos(usuario_id: int, registrar: bool = False) -> int:
+    """Quantas vezes o usuário fez a IA refazer um quiz no último minuto (e registra mais uma, se pedido)."""
+    agora_s = time.monotonic()
+    with _trava_refeitos:
+        for uid in [u for u, ts in _refeitos.items() if ts[-1] <= agora_s - 60]:
+            del _refeitos[uid]                       # limpa quem já saiu da janela de 1 minuto
+        lista = [t for t in _refeitos.get(usuario_id, []) if t > agora_s - 60]
+        if registrar:
+            lista.append(agora_s)
+        if lista:
+            _refeitos[usuario_id] = lista
+        return len(lista)
+
+
+def _sem_vazamento(texto: str, provedor: str, codigo: str) -> tuple[str, str, bool]:
+    """Filtro de saída aplicado ao texto FINAL (depois de o quiz ser decodificado e padronizado)."""
+    if prompts.vazou(texto, codigo):
+        return prompts.MSG_MANIPULACAO, provedor, True
+    return texto, provedor, False
+
+
+def _conferir_quiz(resposta: str, provedor: str, mensagens: list[dict], cfg: dict, codigo: str,
+                   pode_repetir: bool, usuario_id: int) -> tuple[str, str, bool]:
+    """Valida o quiz da resposta e devolve (texto, provedor, bloqueada).
+    Se o JSON veio quebrado, pede à IA uma vez para refazer (só se o usuário ainda tem folga no
+    limite por minuto, pois é mais uma chamada à IA); se falhar de novo, troca por um aviso."""
+    ajustada, ok = prompts.ajustar_quiz(resposta)
+    if ok:
+        return _sem_vazamento(ajustada, provedor, codigo)
+    if not pode_repetir:
+        return prompts.QUIZ_FALHOU, provedor, False
+    _quizzes_refeitos(usuario_id, registrar=True)    # a nova chamada à IA conta no limite por minuto
+    try:
+        nova, provedor, _modelo = ia.responder(
+            mensagens + [{"role": "assistant", "content": resposta},
+                         {"role": "user", "content": prompts.PEDIDO_CORRIGIR_QUIZ}], cfg)
+    except ia.IAIndisponivel:
+        return prompts.QUIZ_FALHOU, provedor, False
+    if prompts.vazou(nova, codigo):
+        return prompts.MSG_MANIPULACAO, provedor, True
+    nova, ok = prompts.ajustar_quiz(nova)
+    if not ok:
+        return prompts.QUIZ_FALHOU, provedor, False
+    return _sem_vazamento(nova, provedor, codigo)
 
 
 # ----------------------------------------------------------------------------- chats
@@ -110,6 +165,7 @@ def enviar_mensagem():
     um_minuto = agora() - timedelta(minutes=1)
     recentes = (db.session.query(func.count(Message.id)).join(Chat)
                 .filter(Chat.usuario_id == usuario_id, Message.papel == "user", Message.criado_em >= um_minuto).scalar())
+    recentes += _quizzes_refeitos(usuario_id)
     if recentes >= Config.LIMITE_POR_MINUTO:
         return erro("Você enviou muitas mensagens em pouco tempo. Aguarde um minuto.", 429, retry_after=60)
 
@@ -133,6 +189,11 @@ def enviar_mensagem():
             return erro(str(falha), 503, retry_after=falha.retry_after)
         if prompts.vazou(resposta, codigo):
             resposta, bloqueada = prompts.MSG_MANIPULACAO, True
+        else:
+            # A correção do quiz conta como mais uma chamada à IA no limite por minuto
+            resposta, provedor, bloqueada = _conferir_quiz(resposta, provedor, mensagens, cfg, codigo,
+                                                           pode_repetir=recentes + 2 <= Config.LIMITE_POR_MINUTO,
+                                                           usuario_id=usuario_id)
 
     # 5) Grava pergunta e resposta juntas
     if chat_id is None:

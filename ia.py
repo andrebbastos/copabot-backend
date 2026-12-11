@@ -97,10 +97,28 @@ def _checar_cota(slot: Slot, cabecalhos) -> None:
         pass
 
 
+def _resumo_erro(texto: str) -> str:
+    """Trecho curto da mensagem do provedor para o painel do admin, sem nada que pareça uma chave."""
+    texto = re.sub(r"[A-Za-z0-9_\-.]{24,}", "…", texto)
+    return " ".join(texto.split())[:160]
+
+
+def _texto_do_erro(erro: APIStatusError) -> str:
+    """Mensagem do provedor. O Gemini manda o erro dentro de uma lista, que o SDK não lê."""
+    corpo = getattr(erro, "body", None)
+    if isinstance(corpo, list) and corpo:
+        corpo = corpo[0]
+    if isinstance(corpo, dict):
+        detalhe = corpo.get("error") if isinstance(corpo.get("error"), dict) else corpo
+        if detalhe.get("message"):
+            return str(detalhe["message"])
+    return str(getattr(erro, "message", "") or erro)
+
+
 def _tratar_erro_http(slot: Slot, erro: APIStatusError, modelo: str) -> None:
     """Decide por quanto tempo a chave descansa conforme o erro."""
     status = erro.status_code
-    texto = str(getattr(erro, "message", "") or erro)[:300]
+    texto = _texto_do_erro(erro)[:300]
     if status == 429:
         espera = _segundos(erro.response.headers.get("retry-after"))
         if espera is None:
@@ -109,15 +127,15 @@ def _tratar_erro_http(slot: Slot, erro: APIStatusError, modelo: str) -> None:
         diario = re.search(r"per day|\bTPD\b|\bRPD\b|daily|quota", texto, re.I)
         _pausar(slot, espera or (600 if diario else 60), "limite de uso atingido" + (" (cota diária)" if diario else ""))
     elif status in (401, 403):
-        _pausar(slot, 3600, "chave inválida ou sem permissão")
+        _pausar(slot, 3600, f"chave inválida ou sem permissão ({_resumo_erro(texto)})")
     elif status == 404:
-        _pausar(slot, 600, f"modelo '{modelo}' não encontrado")
+        _pausar(slot, 600, f"modelo '{modelo}' não encontrado ({_resumo_erro(texto)})")
     elif status == 413:
         slot.ultimo_erro = "conversa grande demais para este provedor"   # sem pausa: só passa a vez
     elif status >= 500:
         _pausar(slot, 20, f"instabilidade no provedor ({status})")
     else:
-        slot.ultimo_erro = f"erro {status}: {texto}"
+        slot.ultimo_erro = f"erro {status}: {_resumo_erro(texto)}"
     log.warning("Falha no %s (%s): %s %s", slot.provedor, slot.mascara, status, texto)
 
 
@@ -185,6 +203,57 @@ def responder(mensagens: list[dict], cfg: dict) -> tuple[str, str, str]:
                 break
 
     raise IAIndisponivel("O CopaBot não conseguiu responder agora. Tente de novo em alguns segundos.", 15)
+
+
+def _modelos_disponiveis(slot: Slot) -> list[str]:
+    """Modelos de texto que esta chave enxerga (ajuda o admin a trocar um modelo aposentado)."""
+    try:
+        nomes = [m.id.removeprefix("models/") for m in slot.cliente.models.list()]
+    except Exception:   # nem todo provedor ou chave permite listar
+        return []
+    ignorar = ("tts", "image", "audio", "live", "embedding", "whisper", "guard", "vision", "native", "robotics")
+    nomes = [n for n in nomes if not any(x in n for x in ignorar)]
+    if slot.provedor == "gemini":
+        nomes = [n for n in nomes if n.startswith("gemini") and ("flash" in n or "pro" in n)]
+    return sorted(nomes, reverse=True)[:12]
+
+
+def testar_slots(cfg: dict) -> list[dict]:
+    """Faz uma pergunta mínima a CADA chave, mesmo às que estão em pausa, para o admin ver qual funciona."""
+    mensagens = [{"role": "system", "content": "Responda apenas com a palavra OK."},
+                 {"role": "user", "content": "Teste de conexão."}]
+    resultados = []
+    for slot in SLOTS:
+        modelo = cfg["groq_model"] if slot.provedor == "groq" else cfg["gemini_model"]
+        item = {"provedor": slot.provedor, "chave": slot.mascara, "modelo": modelo, "ok": False}
+        params = _parametros(slot, modelo, mensagens, 0.0)
+        inicio = time.time()
+        try:
+            try:
+                resposta = slot.cliente.chat.completions.create(**params)
+            except APIStatusError as erro:   # modelo que não aceita "reasoning_effort": tenta sem ele
+                if not (erro.status_code == 400 and "reasoning" in str(erro).lower()):
+                    raise
+                params.pop("reasoning_effort", None)
+                resposta = slot.cliente.chat.completions.create(**params)
+            texto = (resposta.choices[0].message.content or "").strip() if resposta.choices else ""
+            item.update(ok=True, ms=int((time.time() - inicio) * 1000), resposta=texto[:40])
+            with _trava:                     # funcionou: a chave sai da pausa
+                slot.pausa_ate = 0.0
+                slot.ultimo_erro = ""
+        except APIStatusError as erro:
+            _tratar_erro_http(slot, erro, modelo)
+            item["erro"] = slot.ultimo_erro or f"erro {erro.status_code}"
+            if erro.status_code == 404:
+                item["modelos_disponiveis"] = _modelos_disponiveis(slot)
+        except APIConnectionError:
+            _pausar(slot, 20, "sem conexão ou tempo esgotado")
+            item["erro"] = slot.ultimo_erro
+        except Exception:
+            log.exception("Erro inesperado ao testar o %s", slot.provedor)
+            item["erro"] = "erro inesperado (veja os logs do servidor)"
+        resultados.append(item)
+    return resultados
 
 
 def status_slots() -> list[dict]:

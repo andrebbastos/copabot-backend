@@ -1,7 +1,6 @@
 """
 Painel do administrador: gestão de usuários, configurações da IA e situação das chaves.
 """
-import time
 
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func
@@ -134,13 +133,8 @@ def status():
 @bp.post("/testar")
 @admin_required
 def testar_ia():
-    """Faz uma pergunta mínima para conferir se as chaves estão funcionando."""
-    cfg = config_efetiva()
-    inicio = time.time()
-    try:
-        texto, provedor, modelo = ia.responder(
-            [{"role": "system", "content": "Responda apenas com a palavra OK."}, {"role": "user", "content": "Teste de conexão."}], cfg)
-    except ia.IAIndisponivel as falha:
-        return jsonify(ok=False, erro=str(falha), slots=ia.status_slots())
-    return jsonify(ok=True, provedor=provedor, modelo=modelo, ms=int((time.time() - inicio) * 1000),
-                   resposta=texto[:80], slots=ia.status_slots())
+    """Testa cada chave separadamente. Se um modelo não existir mais, lista os que a chave aceita."""
+    testes = ia.testar_slots(config_efetiva())
+    if not testes:
+        return jsonify(ok=False, testes=[], erro="Nenhuma chave configurada. Preencha GROQ_API_KEY e/ou GEMINI_API_KEY.")
+    return jsonify(ok=any(t["ok"] for t in testes), testes=testes)

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
 
-from config import Config
+from config import Config, modelo_gemini
 
 db = SQLAlchemy()
 
@@ -110,7 +110,7 @@ def config_efetiva() -> dict:
     return {
         "provider": provider if provider in ("groq", "gemini") else Config.AI_PROVIDER,
         "groq_model": ler_config("groq_model") or Config.GROQ_MODEL,
-        "gemini_model": ler_config("gemini_model") or Config.GEMINI_MODEL,
+        "gemini_model": modelo_gemini(ler_config("gemini_model") or Config.GEMINI_MODEL),
         "temperature": temperatura,
         "allow_signup": ler_config("allow_signup") == "1",
         "info_extra": ler_config("info_extra").strip(),

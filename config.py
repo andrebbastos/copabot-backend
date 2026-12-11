@@ -11,6 +11,19 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")  # não sobrescreve variáveis que já existem no sistema
 
+# Modelo padrão do Gemini (substituto oficial do gemini-2.5-flash, desligado pelo Google em 01/12/2026)
+GEMINI_PADRAO = "gemini-3.5-flash-lite"
+# Famílias que o Google trata como legadas/desligadas na API do Gemini (guia oficial
+# google-gemini/gemini-skills). Se o .env, o Render ou o painel do admin ainda pedirem
+# uma delas, o CopaBot usa o padrão acima em vez de falhar com "modelo não encontrado".
+GEMINI_DESLIGADOS = ("gemini-1.", "gemini-2.0-", "gemini-2.5-")
+
+
+def modelo_gemini(nome: str | None) -> str:
+    """Devolve o modelo do Gemini a usar, trocando os legados pelo padrão."""
+    nome = (nome or "").strip().removeprefix("models/")
+    return GEMINI_PADRAO if not nome or nome.lower().startswith(GEMINI_DESLIGADOS) else nome
+
 # Valores de exemplo que não devem ser tratados como chave de verdade
 _EXEMPLOS = ("cole", "sua_chave", "your_", "xxx", "<")
 
@@ -54,7 +67,7 @@ class Config:
     GROQ_API_KEYS = _chaves("GROQ_API_KEY")
     GEMINI_API_KEYS = _chaves("GEMINI_API_KEY")
     GROQ_MODEL = os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-120b"
-    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
+    GEMINI_MODEL = modelo_gemini(os.getenv("GEMINI_MODEL"))
     GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "").strip() or "https://api.groq.com/openai/v1"
     GEMINI_BASE_URL = os.getenv("GEMINI_BASE_URL", "").strip() or "https://generativelanguage.googleapis.com/v1beta/openai/"
     AI_TIMEOUT = _int("AI_TIMEOUT", 60)                  # segundos de espera por resposta da IA

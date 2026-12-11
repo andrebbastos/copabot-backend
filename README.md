@@ -20,7 +20,9 @@ Navegador ──> Static Site (só HTML/CSS/JS) ──fetch──> API_URL (Web 
 - **Troca invisível de chaves**: cada chave vira uma "vaga". Se uma chave atinge o limite (429), falha ou avisa que os tokens estão acabando, ela entra em pausa e a próxima assume, inclusive do outro provedor. O histórico vai inteiro a cada pergunta, então a conversa continua sem o usuário perceber.
 - **Contexto**: as últimas mensagens do chat são enviadas junto com cada pergunta.
 - **Usuários**: cadastro só com login e senha. A senha precisa de maiúscula, número, caractere especial e no mínimo 8 caracteres.
-- **Admin já criado**: login `ronaldofenomeno`, senha `ronaldofenomeno`. Ele gerencia usuários (bloquear, redefinir senha, tornar admin, excluir), troca provedor, modelos e criatividade, abre ou fecha o cadastro e cadastra **informações atualizadas** (ex.: resultados da Copa de 2026, que os modelos ainda não conhecem).
+- **Admin já criado**: login `ronaldofenomeno`, senha `ronaldofenomeno`. Ele gerencia usuários (bloquear, redefinir senha, tornar admin, excluir), troca provedor, modelos e criatividade, abre ou fecha o cadastro e cadastra **informações atualizadas** (fatos novos que a IA ainda não conhece, como eventos depois da Copa de 2026).
+- **Base de referência**: o system prompt (`prompts.py`) traz os dados confiáveis de todas as Copas até a de **2026** (campeão, final, artilheiros, prêmios, campanha do Brasil e recordes). Os modelos de IA foram treinados antes desse torneio, por isso eles só sabem de 2026 o que está nessa base. Para corrigir ou acrescentar um fato, edite a base ou use o campo de informações atualizadas no painel do admin.
+- **Quiz interativo**: quando o usuário pede um quiz, a IA devolve as perguntas num bloco ```` ```quiz ```` (JSON). O backend valida o JSON, embaralha as opções e descarta qualquer gabarito escrito fora do bloco. O site mostra botões para responder e só exibe o placar e o gabarito no fim. Se o JSON vier quebrado, a API pede para a IA refazer uma vez.
 
 ## Rodar no computador (Windows, PowerShell)
 
@@ -82,10 +84,17 @@ Variáveis de ambiente (*Environment*):
 | `AI_PROVIDER` | `groq` ou `gemini` |
 | `GROQ_API_KEY` | sua chave do Groq |
 | `GEMINI_API_KEY` | sua chave do Gemini |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` (opcional; é o padrão) |
 | `SECRET_KEY` | botão **Generate** |
 | `CORS_ORIGINS` | `https://copabot-mzii.onrender.com,https://andrebbastos.github.io` |
 | `DATABASE_URL` | Internal Database URL do PostgreSQL |
 | `UV_PYTHON_DOWNLOADS` | `never` |
+
+### Modelo do Gemini
+
+O Google desliga modelos antigos de tempos em tempos. O `gemini-2.5-flash` foi desligado em 01/12/2026 e passou a dar "modelo não encontrado". O padrão agora é o `gemini-3.5-flash-lite`, e o backend troca sozinho os modelos já desligados (2.5, 2.0 e 1.5) por ele, mesmo que o Render ou o painel ainda peçam o antigo.
+
+Para conferir: painel do admin > **Status da IA** > **Testar conexão com a IA**. O teste chama cada chave separadamente. Se um modelo não existir mais, ele mostra a mensagem do Google e a lista de modelos que a sua chave aceita. Copie um deles para **Configurações** > Modelo do Gemini e salve.
 
 ### Depois do deploy
 

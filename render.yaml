@@ -20,7 +20,7 @@ services:
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: SECRET_KEY
         generateValue: true          # o Render gera a chave secreta que assina os logins
       - key: CORS_ORIGINS            # únicos sites que podem usar a API (o Static Site e o GitHub Pages)
