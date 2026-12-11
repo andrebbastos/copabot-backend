@@ -83,7 +83,7 @@ Variáveis de ambiente (*Environment*):
 | `GROQ_API_KEY` | sua chave do Groq |
 | `GEMINI_API_KEY` | sua chave do Gemini |
 | `SECRET_KEY` | botão **Generate** |
-| `CORS_ORIGINS` | `https://copabot.onrender.com,https://andrebbastos.github.io` |
+| `CORS_ORIGINS` | `https://copabot-mzii.onrender.com,https://andrebbastos.github.io` |
 | `DATABASE_URL` | Internal Database URL do PostgreSQL |
 | `UV_PYTHON_DOWNLOADS` | `never` |
 

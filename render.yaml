@@ -24,7 +24,7 @@ services:
       - key: SECRET_KEY
         generateValue: true          # o Render gera a chave secreta que assina os logins
       - key: CORS_ORIGINS            # únicos sites que podem usar a API (o Static Site e o GitHub Pages)
-        value: https://copabot.onrender.com,https://andrebbastos.github.io
+        value: https://copabot-mzii.onrender.com,https://andrebbastos.github.io
       - key: DATABASE_URL            # "Internal Database URL" de um PostgreSQL do Render (guarda usuários e chats)
         sync: false
       - key: UV_PYTHON_DOWNLOADS
